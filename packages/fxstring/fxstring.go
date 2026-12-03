@@ -112,3 +112,19 @@ func StringToJsonArray(s string) ([]map[string]any, error) {
 	}
 	return result, nil
 }
+
+// SplitAndTrim splits a comma-separated string into its non-empty, trimmed parts.
+// A blank or all-whitespace input returns nil (not an empty slice).
+func SplitAndTrim(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
