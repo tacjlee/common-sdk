@@ -18,7 +18,20 @@ import (
 
 // CreateTokenEdDSA signs an EdDSA JWT whose "sub" claim is payload, with exp/iat/nbf derived from ttl.
 // privateKey is a base64-encoded PKCS#8 PEM Ed25519 private key. Sibling of fxutil.CreateToken.
-func CreateTokenEdDSA(ttl time.Duration, payload interface{}, privateKey string) (string, error) {
+func CreateTokenEdDSA(ttl time.Duration, payload any, privateKey string) (string, error) {
+	return createTokenEdDSA(ttl, payload, privateKey, nil)
+}
+
+// CreateTokenEdDSAWithClaims is CreateTokenEdDSA plus caller-supplied extra top-level claims, merged
+// alongside the standard sub/exp/iat/nbf — e.g. map[string]any{"roles": []string{"customer"},
+// "email": "x@y.z"}. It is a generic escape hatch: the caller decides the claim keys and values. The
+// standard claims stay authoritative, so an extra claim named sub/exp/iat/nbf is ignored. A nil or
+// empty map makes this identical to CreateTokenEdDSA.
+func CreateTokenEdDSAWithClaims(ttl time.Duration, payload any, privateKey string, extraClaims map[string]any) (string, error) {
+	return createTokenEdDSA(ttl, payload, privateKey, extraClaims)
+}
+
+func createTokenEdDSA(ttl time.Duration, payload any, privateKey string, extraClaims map[string]any) (string, error) {
 	decodedPrivateKey, err := base64.StdEncoding.DecodeString(privateKey)
 	if err != nil {
 		return "", fmt.Errorf("could not decode key: %w", err)
@@ -28,9 +41,14 @@ func CreateTokenEdDSA(ttl time.Duration, payload interface{}, privateKey string)
 		return "", fmt.Errorf("create: parse key: %w", err)
 	}
 
-	now := time.Now().UTC()
+	// Caller-supplied claims go in first; the standard claims below overwrite any collisions so they
+	// always reflect this call's payload and ttl.
+	claims := make(jwt.MapClaims, len(extraClaims)+4)
+	for k, v := range extraClaims {
+		claims[k] = v
+	}
 
-	claims := make(jwt.MapClaims)
+	now := time.Now().UTC()
 	claims["sub"] = payload
 	claims["exp"] = now.Add(ttl).Unix()
 	claims["iat"] = now.Unix()
@@ -45,8 +63,8 @@ func CreateTokenEdDSA(ttl time.Duration, payload interface{}, privateKey string)
 }
 
 // ValidateTokenEdDSA verifies an EdDSA JWT against a base64-encoded PKIX PEM Ed25519 public key and
-// returns its "sub" claim. Sibling of fxutil.ValidateToken — same (interface{}, error) shape.
-func ValidateTokenEdDSA(token string, publicKey string) (interface{}, error) {
+// returns its "sub" claim. Sibling of fxutil.ValidateToken — same (any, error) shape.
+func ValidateTokenEdDSA(token string, publicKey string) (any, error) {
 	decodedPublicKey, err := base64.StdEncoding.DecodeString(publicKey)
 	if err != nil {
 		return nil, fmt.Errorf("could not decode: %w", err)
@@ -57,7 +75,7 @@ func ValidateTokenEdDSA(token string, publicKey string) (interface{}, error) {
 		return "", fmt.Errorf("validate: parse key: %w", err)
 	}
 
-	parsedToken, err := jwt.Parse(token, func(t *jwt.Token) (interface{}, error) {
+	parsedToken, err := jwt.Parse(token, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodEd25519); !ok {
 			return nil, fmt.Errorf("unexpected method: %s", t.Header["alg"])
 		}

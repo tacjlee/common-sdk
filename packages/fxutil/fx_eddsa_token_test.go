@@ -52,6 +52,51 @@ func TestEdDSATokenRoundTrip(t *testing.T) {
 	}
 }
 
+func TestEdDSATokenWithClaims(t *testing.T) {
+	privB64, pubB64 := ed25519KeysB64(t)
+
+	token, err := CreateTokenEdDSAWithClaims(time.Hour, "user-123", privB64, map[string]any{
+		"roles": []string{"admin", "superadmin"},
+		"email": "x@y.z",
+	})
+	if err != nil {
+		t.Fatalf("create token: %v", err)
+	}
+
+	// Signature verifies and sub is intact.
+	sub, err := ValidateTokenEdDSA(token, pubB64)
+	if err != nil {
+		t.Fatalf("validate token: %v", err)
+	}
+	if sub != "user-123" {
+		t.Fatalf("sub = %v, want user-123", sub)
+	}
+
+	// Arbitrary claims are present and readable.
+	roles, err := ExtractClaimStrings(token, "roles")
+	if err != nil {
+		t.Fatalf("extract roles: %v", err)
+	}
+	if len(roles) != 2 || roles[0] != "admin" || roles[1] != "superadmin" {
+		t.Fatalf("roles = %v, want [admin superadmin]", roles)
+	}
+	if email, _ := ExtractClaimString(token, "email"); email != "x@y.z" {
+		t.Fatalf("email = %q, want x@y.z", email)
+	}
+
+	// Standard claims stay authoritative: an extra "sub" cannot override the payload.
+	override, _ := CreateTokenEdDSAWithClaims(time.Hour, "real-sub", privB64, map[string]any{"sub": "spoofed"})
+	if s, _ := ValidateTokenEdDSA(override, pubB64); s != "real-sub" {
+		t.Fatalf("sub = %v, want real-sub (extra sub must not override)", s)
+	}
+
+	// Nil claims == CreateTokenEdDSA.
+	plain, _ := CreateTokenEdDSAWithClaims(time.Hour, "user-123", privB64, nil)
+	if r, _ := ExtractClaimStrings(plain, "roles"); len(r) != 0 {
+		t.Fatalf("roles = %v, want empty", r)
+	}
+}
+
 func TestValidateEdDSARejectsWrongKey(t *testing.T) {
 	privB64, _ := ed25519KeysB64(t)
 	_, otherPubB64 := ed25519KeysB64(t)
